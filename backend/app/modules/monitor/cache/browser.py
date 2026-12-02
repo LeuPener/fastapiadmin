@@ -69,6 +69,17 @@ class RedisBrowserService:
         return Redis(**kwargs), True
 
     @staticmethod
+    def _raw_client_for_db(redis: Redis, db: int) -> Redis:
+        """二进制安全客户端：APScheduler 等键的值是 pickle 字节，不能交给 decode_responses 客户端。"""
+        kwargs = dict(redis.connection_pool.connection_kwargs)
+        if not kwargs.get("decode_responses", False) and kwargs.get("db") == db:
+            # 已经是二进制安全客户端（测试替身或调用方自带），无需再建连接
+            return redis
+        kwargs["db"] = db
+        kwargs["decode_responses"] = False
+        return Redis(**kwargs)
+
+    @staticmethod
     async def list_databases(redis: Redis) -> list[RedisDatabaseSchema]:
         """列出逻辑库与键数量（解析 ``INFO keyspace``）。"""
         raw = await redis.info("keyspace")
@@ -140,11 +151,44 @@ class RedisBrowserService:
                 await client.aclose()
 
     @staticmethod
+    async def delete_key(redis: Redis, *, db: int, key: str) -> int:
+        """删除单个键，返回删除数量。"""
+        if not key:
+            raise CustomException(msg="键名不能为空")
+        client, owned = RedisBrowserService._client_for_db(redis, db)
+        try:
+            return int(await client.delete(key))
+        finally:
+            if owned:
+                await client.aclose()
+
+    @staticmethod
+    async def delete_keys(redis: Redis, *, db: int, pattern: str) -> int:
+        """按模式批量删除键；要求非空模式，返回删除数量。"""
+        if not pattern or not pattern.strip():
+            raise CustomException(msg="匹配模式不能为空")
+        client, owned = RedisBrowserService._client_for_db(redis, db)
+        try:
+            deleted = 0
+            batch: list[str] = []
+            async for key in client.scan_iter(match=pattern, count=200):
+                batch.append(key)
+                if len(batch) >= 200:
+                    deleted += int(await client.delete(*batch))
+                    batch.clear()
+            if batch:
+                deleted += int(await client.delete(*batch))
+            return deleted
+        finally:
+            if owned:
+                await client.aclose()
+
+    @staticmethod
     async def get_value(redis: Redis, *, db: int, key: str) -> RedisValueSchema:
         """读取单键详情（只读；敏感键脱敏；值按类型限量）。"""
         if not key:
             raise CustomException(msg="键名不能为空")
-        client, owned = RedisBrowserService._client_for_db(redis, db)
+        client = RedisBrowserService._raw_client_for_db(redis, db)
         try:
             key_type = await client.type(key)
             key_type = _text(key_type, limit=32)[0] if key_type is not None else "none"
@@ -180,8 +224,7 @@ class RedisBrowserService:
                 truncated=truncated,
             )
         finally:
-            if owned:
-                await client.aclose()
+            await client.aclose()
 
     @staticmethod
     async def _read_typed(client: Redis, key: str, key_type: str) -> tuple[object, bool]:

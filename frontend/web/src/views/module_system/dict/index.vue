@@ -1,7 +1,7 @@
 <!-- 字典管理：左侧字典类型列表 + 右侧字典数据面板 -->
 <template>
   <div class="fa-full-height">
-    <FaWorkbench :side-width="380">
+    <FaWorkbench :side-width="300">
       <template #side>
         <FaSidePanel title="字典类型" class="dict-type-panel">
           <template #search>
@@ -64,17 +64,16 @@
             </div>
             <FaButtonMore
               :list="buildDictMoreItems(row)"
-              @click.stop="(entry: ButtonMoreItem) => runDictTypeAction(row, String(entry.key))"
+              @click="(entry: ButtonMoreItem) => runDictTypeAction(row, String(entry.key))"
             />
           </div>
         </FaSidePanel>
       </template>
 
-      <div class="fa-card dict-data-card">
+      <div class="dict-data-card">
         <DictDataPanel
           :key="currentDictTypeId"
           :dict-type="currentDictType"
-          :dict-label="currentDictLabel"
           :dict-type-id="currentDictTypeId"
         />
       </div>
@@ -342,7 +341,6 @@ const {
 
 // ─── 右侧面板状态 ───
 const currentDictType = ref("");
-const currentDictLabel = ref("");
 const currentDictTypeId = ref(0);
 const hasAutoSelected = ref(false);
 const selectedDictRowId = ref<number | null>(null);
@@ -350,7 +348,6 @@ const selectedDictRowId = ref<number | null>(null);
 function handleDictTypeRowClick(row: DictTable) {
   selectedDictRowId.value = row.id ?? null;
   currentDictType.value = row.dict_type || "";
-  currentDictLabel.value = row.dict_name || "";
   currentDictTypeId.value = row.id ?? 0;
 }
 
@@ -385,6 +382,7 @@ function buildDictRowActions(row: DictTable): TableOperationAction[] {
       key: "detail",
       label: "详情",
       artType: "view",
+      icon: "ri:eye-line",
       perm: "module_system:dict_type:detail",
       run: () => void handleOpenDictTypeDetail(row.id!),
     },
@@ -444,7 +442,6 @@ async function deleteDictTypeRow(id: number, name: string) {
     if (id === currentDictTypeId.value) {
       currentDictTypeId.value = 0;
       currentDictType.value = "";
-      currentDictLabel.value = "";
       selectedDictRowId.value = null;
     }
 
@@ -481,7 +478,6 @@ watch(data, (newData) => {
   if (newData && newData.length === 0) {
     currentDictTypeId.value = 0;
     currentDictType.value = "";
-    currentDictLabel.value = "";
     selectedDictRowId.value = null;
   }
 });
@@ -500,7 +496,14 @@ watch(data, (newData) => {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  padding: 12px 16px;
+}
+
+/* 标准列表卡片：与角色/岗位页一致，不再叠加第二层 fa-card */
+.dict-data-card :deep(.fa-workbench__main .el-card.fa-table-card),
+.dict-data-card :deep(.el-card.fa-table-card) {
+  background: var(--default-box-color);
+  border: 1px solid var(--fa-card-border) !important;
+  box-shadow: none;
 }
 
 /* 让字典数据面板和内部表格填满右侧卡片，与常规列表页保持一致的固定表格区 */

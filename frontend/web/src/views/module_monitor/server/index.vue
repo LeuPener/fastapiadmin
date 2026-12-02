@@ -1,21 +1,5 @@
 <template>
   <div v-loading="loading" class="monitor-page">
-    <ElAlert
-      v-if="error"
-      type="error"
-      show-icon
-      :closable="false"
-      :title="$t('common.loadFailed')"
-      class="mb-0"
-    >
-      <div class="flex flex-wrap items-center gap-3">
-        <span>{{ error }}</span>
-        <ElButton link type="primary" @click="fetchServerInfo()">
-          {{ $t("common.retry") }}
-        </ElButton>
-      </div>
-    </ElAlert>
-
     <section class="monitor-head">
       <div class="monitor-head__status">
         <span class="monitor-dot" :class="`is-${health.type}`" />
@@ -254,7 +238,6 @@ const server = ref<ServerInfo>({
 
 const loading = ref(true);
 const refreshing = ref(false);
-const error = ref("");
 const updatedAt = ref("--:--:--");
 const autoRefresh = ref(true);
 let refreshTimer: number | undefined;
@@ -392,7 +375,6 @@ async function fetchServerInfo(silent = false) {
     if (server.value.sys?.computer_name) refreshing.value = true;
     else loading.value = true;
   }
-  error.value = "";
   try {
     const res = await ServerAPI.getServer();
     if (res.data?.data) {
@@ -400,7 +382,7 @@ async function fetchServerInfo(silent = false) {
       updatedAt.value = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "服务器信息加载失败";
+    if (import.meta.env.DEV) console.error("服务器信息加载失败:", err);
   } finally {
     loading.value = false;
     refreshing.value = false;
@@ -459,13 +441,7 @@ onUnmounted(stopRefreshTimer);
   padding: 18px 20px;
   border: 1px solid var(--fa-border-subtle);
   border-radius: 12px;
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      color-mix(in srgb, var(--el-color-primary) 10%, transparent),
-      transparent 42%
-    ),
-    var(--fa-surface);
+  background: var(--default-box-color);
 }
 
 .monitor-head__status {
@@ -560,7 +536,7 @@ onUnmounted(stopRefreshTimer);
 .monitor-panel {
   border-radius: 12px;
   border-color: var(--fa-border-subtle);
-  background: var(--fa-surface);
+  background: var(--default-box-color);
 }
 
 .monitor-panel + .monitor-panel {
@@ -634,7 +610,7 @@ onUnmounted(stopRefreshTimer);
 .resource-metric {
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--fa-surface-2);
+  background: var(--default-box-color);
   min-width: 0;
 }
 
@@ -725,7 +701,7 @@ onUnmounted(stopRefreshTimer);
 }
 
 .monitor-panel--muted {
-  background: color-mix(in srgb, var(--fa-surface-2) 62%, var(--fa-surface));
+  background: color-mix(in srgb, var(--default-box-color) 62%, var(--default-box-color));
 }
 
 .info-grid {

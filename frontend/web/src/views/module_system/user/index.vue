@@ -1,6 +1,7 @@
 <!-- 用户管理：左部门树 + 右 Art 表格 -->
 <template>
   <FaSidebarTablePage
+    class="user-management-page"
     v-model:show-search-bar="showSearchBar"
     v-model:columns="columnChecks"
     :loading="loading"
@@ -24,6 +25,8 @@
         v-model="searchForm"
         :items="userSearchItems"
         :rules="searchBarRules"
+        :span="6"
+        :label-width="56"
         :is-expand="false"
         :show-expand="true"
         :show-reset="true"
@@ -31,6 +34,7 @@
         :disabled-search="false"
         :default-expanded="false"
         include-audit
+        :audit-item-options="userAuditOptions"
         @search="handleSearchBarSearch"
         @reset="onResetSearch"
       />
@@ -568,6 +572,16 @@ const STATUS_OPTIONS = [
   { label: "停用", value: 1 },
 ] as const;
 
+const userAuditOptions = {
+  span: 12,
+  createdBySpan: 4,
+  updatedBySpan: 4,
+  createdTimeSpan: 7,
+  updatedTimeSpan: 7,
+  createdByPlaceholder: "选择",
+  updatedByPlaceholder: "选择",
+};
+
 const userSearchItems = computed<SearchFormItem[]>(() => [
   {
     label: "账号",
@@ -1027,5 +1041,19 @@ async function handleMoreClick(value: "enable" | "disable") {
 .user-dept-side {
   width: 100%;
   height: 100%;
+}
+
+/* 用户页在 FaWorkbench 左侧树布局里，右侧表格需与角色/岗位页保持同一卡片表面 */
+.user-management-page :deep(.fa-workbench__main .el-card.fa-table-card) {
+  background: var(--default-box-color);
+  border: 1px solid var(--fa-card-border) !important;
+  box-shadow: none;
+}
+
+@media (width > 1024px) {
+  /* 两个时间范围之间额外留出呼吸间距 */
+  .user-management-page :deep(.fa-search-bar .el-col[data-key="updated_time"]) {
+    margin-left: 24px;
+  }
 }
 </style>

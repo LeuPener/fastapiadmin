@@ -63,6 +63,7 @@ async def test_logout(monkeypatch: pytest.MonkeyPatch) -> None:
     import app.modules.system.auth.service as mod
     class R:
         def __init__(self): self.deleted=[]
+        async def get(self,k): return None
         async def delete(self,k): self.deleted.append(k); return True
     monkeypatch.setattr(mod,"RedisCURD",lambda r:r)
     monkeypatch.setattr(mod,"decode_access_token",lambda token: SimpleNamespace(sub="s"))
@@ -74,7 +75,7 @@ async def test_logout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_build_session_dict(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
-    user=SimpleNamespace(id=1,is_superuser=False,status=0,name="N",username="u",dept_id=2,mobile=None,email=None,gender=None,avatar=None,last_login=1)
+    user=SimpleNamespace(id=1,is_superuser=False,status=0,name="N",username="u",password="hashed",dept_id=2,mobile=None,email=None,gender=None,avatar=None,last_login=1)
     ua=SimpleNamespace(os=SimpleNamespace(family="Mac"),user_agent=SimpleNamespace(family="Safari"))
     out=LoginService._build_session_dict(user,"s",["p"],[1],"1.1.1.1","loc",ua,"password")
     assert out["os"]=="Mac" and out["browser"]=="Safari" and out["permissions"]==["p"]

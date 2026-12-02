@@ -1,567 +1,175 @@
 <template>
   <div class="fa-full-height">
-    <ElTabs v-model="activeTab" class="fa-tabs-fill">
-      <!-- 监控信息 Tab -->
-      <ElTabPane label="监控信息" name="0">
-        <div class="cache-monitor">
-          <section class="monitor-head">
-            <div class="monitor-head__status">
-              <span class="monitor-dot" :class="redisOnline ? 'is-success' : 'is-danger'" />
-              <div class="min-w-0">
-                <div class="monitor-head__title">
-                  <span>Redis 运行状态</span>
-                  <FaStatusTag
-                    :label="redisOnline ? '运行中' : '不可用'"
-                    :type="redisOnline ? 'success' : 'danger'"
-                  />
-                </div>
-                <p class="monitor-head__desc">
-                  {{ cache.info?.redis_mode === "standalone" ? "单机模式" : "集群模式" }}
-                  · 端口 {{ cache.info?.tcp_port || "-" }} ·
-                  {{ cache.info?.redis_version || "版本未知" }}
-                </p>
-                <p class="monitor-head__node">
-                  已连接 {{ cache.info?.connected_clients || 0 }} 个客户端
-                  <span class="monitor-sep">/</span>
-                  网络 {{ cache.info?.instantaneous_input_kbps || 0 }} /
-                  {{ cache.info?.instantaneous_output_kbps || 0 }} kbps
-                </p>
-              </div>
-            </div>
-            <div class="monitor-head__actions">
-              <span class="monitor-updated">更新于 {{ updatedAt }}</span>
-              <label class="monitor-auto">
-                <ElSwitch v-model="autoRefresh" size="small" />
-                <span>30 秒自动刷新</span>
-              </label>
-              <ElButton :icon="Refresh" :loading="refreshing" @click="getInfo()">刷新</ElButton>
-            </div>
-          </section>
-
-          <ElAlert
-            v-if="infoError"
-            :title="`监控数据刷新失败：${infoError}`"
-            type="error"
-            show-icon
-            :closable="false"
-          />
-
-          <section class="monitor-kpis">
-            <FaKpiCard
-              v-for="kpi in cacheKpis"
-              :key="kpi.key"
-              :label="kpi.label"
-              :value="kpi.value"
-              :suffix="kpi.suffix"
-              :icon="kpi.icon"
-              :detail="kpi.detail"
-              :note="kpi.note"
-            />
-          </section>
-
-          <div class="cache-grid">
-            <ElCard shadow="never" class="monitor-panel cache-chart-card">
-              <template #header>
-                <div class="monitor-panel__head">
-                  <div class="monitor-panel__title">
-                    <FaSvgIcon icon="ri:bar-chart-2-line" />
-                    <span>命令统计</span>
-                  </div>
-                  <span class="monitor-panel__hint">Top 8 + 其他</span>
-                </div>
-              </template>
-              <div ref="commandstats" class="cache-chart" />
-              <FaEmptyState
-                v-if="!cache.command_stats?.length"
-                class="cache-chart__empty"
-                icon="ri:bar-chart-2-line"
-                title="暂无命令统计"
-                compact
+    <div class="cache-monitor">
+      <section class="monitor-head">
+        <div class="monitor-head__status">
+          <span class="monitor-dot" :class="redisOnline ? 'is-success' : 'is-danger'" />
+          <div class="min-w-0">
+            <div class="monitor-head__title">
+              <span>Redis 运行状态</span>
+              <FaStatusTag
+                :label="redisOnline ? '运行中' : '不可用'"
+                :type="redisOnline ? 'success' : 'danger'"
               />
-            </ElCard>
-
-            <ElCard shadow="never" class="monitor-panel cache-memory-card">
-              <template #header>
-                <div class="monitor-panel__head">
-                  <div class="monitor-panel__title">
-                    <FaSvgIcon icon="ri:pie-chart-2-line" />
-                    <span>内存与连接</span>
-                  </div>
-                  <FaStatusTag
-                    v-if="maxMemoryBytes > 0"
-                    :label="memoryLevelText"
-                    :type="memoryLevel"
-                    size="small"
-                  />
-                </div>
-              </template>
-              <div class="cache-memory">
-                <div class="cache-memory__main">
-                  <span>已用内存</span>
-                  <strong>{{ cache.info?.used_memory_human || "-" }}</strong>
-                  <small>上限 {{ maxmemoryLabel }}</small>
-                </div>
-                <ElProgress
-                  v-if="maxMemoryBytes > 0"
-                  :percentage="memoryPercent"
-                  :status="memoryProgressStatus"
-                  :stroke-width="8"
-                  :show-text="false"
-                />
-                <p v-else class="cache-memory__hint">
-                  未设置 maxmemory，Redis 会按需使用内存；可结合宿主机内存关注增长趋势。
-                </p>
-                <div class="cache-memory__facts">
-                  <div>
-                    <span>客户端</span><strong>{{ cache.info?.connected_clients || 0 }}</strong>
-                  </div>
-                  <div>
-                    <span>Key 总数</span><strong>{{ cache.db_size || 0 }}</strong>
-                  </div>
-                  <div>
-                    <span>网络入</span
-                    ><strong>{{ cache.info?.instantaneous_input_kbps || 0 }} kbps</strong>
-                  </div>
-                  <div>
-                    <span>网络出</span
-                    ><strong>{{ cache.info?.instantaneous_output_kbps || 0 }} kbps</strong>
-                  </div>
-                </div>
-              </div>
-            </ElCard>
-          </div>
-
-          <ElCard shadow="never" class="monitor-panel cache-instance-card">
-            <template #header>
-              <div class="monitor-panel__head">
-                <div class="monitor-panel__title">
-                  <FaSvgIcon icon="ri:database-2-line" />
-                  <span>实例概览</span>
-                </div>
-                <div class="cache-health">
-                  <span :class="aofEnabled ? 'is-ok' : 'is-off'">
-                    <i />AOF {{ aofEnabled ? "开启" : "关闭" }}
-                  </span>
-                  <span :class="rdbHealthy ? 'is-ok' : 'is-danger'">
-                    <i />RDB
-                    {{ rdbHealthy ? "正常" : cache.info?.rdb_last_bgsave_status || "未知" }}
-                  </span>
-                </div>
-              </div>
-            </template>
-            <div class="cache-instance">
-              <div v-for="item in instanceItems" :key="item.label" class="cache-instance__item">
-                <span>{{ item.label }}</span>
-                <strong :title="item.value">{{ item.value }}</strong>
-              </div>
             </div>
-          </ElCard>
+            <p class="monitor-head__desc">
+              {{ cache.info?.redis_mode === "standalone" ? "单机模式" : "集群模式" }}
+              · 端口 {{ cache.info?.tcp_port || "-" }} ·
+              {{ cache.info?.redis_version || "版本未知" }}
+            </p>
+            <p class="monitor-head__node">
+              已连接 {{ cache.info?.connected_clients || 0 }} 个客户端
+              <span class="monitor-sep">/</span>
+              网络 {{ cache.info?.instantaneous_input_kbps || 0 }} /
+              {{ cache.info?.instantaneous_output_kbps || 0 }} kbps
+            </p>
+          </div>
         </div>
-      </ElTabPane>
-
-      <!-- 缓存管理 Tab：日常只保留业务缓存，键空间作为高级工具抽屉 -->
-      <ElTabPane label="缓存管理" name="1">
-        <div class="cache-manage">
-          <div class="cache-manage__bar">
-            <div class="cache-manage__intro">
-              <div class="cache-manage__title">
-                <FaSvgIcon icon="ri:database-2-line" />
-                <span>业务缓存</span>
-              </div>
-              <p class="cache-manage__desc">
-                按缓存对象查看键名与内容；需要按逻辑库、模式查找任意原始键时，再打开键空间。
-              </p>
-            </div>
-            <ElButton
-              v-if="canBrowseRedis"
-              v-hasPerm="['module_monitor:cache:query']"
-              plain
-              aria-label="打开键空间浏览"
-              @click="openKeyspace"
-            >
-              <FaSvgIcon icon="ri:key-2-line" class="mr-1" />
-              键空间
-            </ElButton>
-          </div>
-          <div class="cache-manage__body grid grid-cols-1 xl:grid-cols-3 xl:grid-rows-1 gap-4">
-            <!-- 缓存列表 -->
-            <ElCard
-              v-loading="loading"
-              shadow="hover"
-              class="fa-card flex flex-col min-h-100 xl:min-h-0"
-              body-class="flex flex-col flex-1 min-h-0 overflow-hidden"
-            >
-              <template #header>
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <FaSvgIcon icon="ri:list-unordered" class="text-lg" />
-                    <span class="font-medium">缓存列表</span>
-                    <FaStatusTag
-                      size="small"
-                      type="info"
-                      effect="plain"
-                      :label="String(cacheNames.length)"
-                    />
-                  </div>
-                  <ElButton
-                    v-hasPerm="['module_monitor:cache:query']"
-                    type="primary"
-                    link
-                    :icon="RefreshRight"
-                    @click="getCacheNameList"
-                  />
-                </div>
-              </template>
-              <ElScrollbar v-if="cacheNames.length" class="flex-1 min-h-0">
-                <div class="cache-list" role="listbox" aria-label="缓存列表">
-                  <div
-                    v-for="item in cacheNames"
-                    :key="item.cache_name"
-                    class="cache-list__item"
-                    :class="{ 'is-active': nowCacheName === item.cache_name }"
-                    role="option"
-                    :aria-selected="nowCacheName === item.cache_name"
-                    tabindex="0"
-                    @click="getCacheKeyList(item)"
-                    @keydown.enter.self.prevent="getCacheKeyList(item)"
-                    @keydown.space.self.prevent="getCacheKeyList(item)"
-                  >
-                    <span class="cache-list__main">
-                      <span class="cache-list__name" :title="item.cache_name">
-                        {{ item.cache_name }}
-                      </span>
-                      <span class="cache-list__remark" :title="item.remark || '—'">
-                        {{ item.remark || "—" }}
-                      </span>
-                    </span>
-                    <ElPopconfirm
-                      :title="`确认删除缓存 ${item.cache_name} 吗？`"
-                      placement="left"
-                      @confirm="handleClearCacheName(item)"
-                    >
-                      <template #reference>
-                        <ElButton
-                          v-hasPerm="['module_monitor:cache:delete']"
-                          class="cache-list__delete"
-                          type="danger"
-                          size="small"
-                          link
-                          :icon="Delete"
-                          :aria-label="`删除缓存 ${item.cache_name}`"
-                          @click.stop
-                        />
-                      </template>
-                    </ElPopconfirm>
-                  </div>
-                </div>
-              </ElScrollbar>
-              <div v-else class="cache-list-empty">
-                <FaEmptyState icon="ri:inbox-line" :title="$t('common.noData')" compact />
-              </div>
-            </ElCard>
-
-            <!-- 键名列表 -->
-            <ElCard
-              v-loading="subLoading"
-              shadow="hover"
-              class="fa-card flex flex-col min-h-100 xl:min-h-0"
-              body-class="flex flex-col flex-1 min-h-0 overflow-hidden"
-            >
-              <template #header>
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <FaSvgIcon icon="ri:key-2-line" class="text-lg" />
-                    <span class="font-medium">键名列表</span>
-                    <FaStatusTag
-                      v-if="nowCacheName"
-                      size="small"
-                      type="info"
-                      effect="plain"
-                      class="cache-scope-tag"
-                      :label="nowCacheName"
-                    />
-                  </div>
-                  <ElButton
-                    v-hasPerm="['module_monitor:cache:query']"
-                    type="primary"
-                    link
-                    :icon="RefreshRight"
-                    @click="getCacheKeyList()"
-                  />
-                </div>
-              </template>
-              <ElScrollbar v-if="cacheKeys.length" class="flex-1 min-h-0">
-                <div class="cache-list" role="listbox" aria-label="键名列表">
-                  <div
-                    v-for="key in cacheKeys"
-                    :key="key"
-                    class="cache-list__item"
-                    :class="{ 'is-active': cacheForm.cache_key === key }"
-                    role="option"
-                    :aria-selected="cacheForm.cache_key === key"
-                    tabindex="0"
-                    @click="handleCacheValue(key)"
-                    @keydown.enter.self.prevent="handleCacheValue(key)"
-                    @keydown.space.self.prevent="handleCacheValue(key)"
-                  >
-                    <span class="cache-list__name" :title="key">{{ key }}</span>
-                    <ElPopconfirm
-                      :title="`确认删除键 ${key} 吗？`"
-                      placement="left"
-                      @confirm="handleClearCacheKey(key)"
-                    >
-                      <template #reference>
-                        <ElButton
-                          v-hasPerm="['module_monitor:cache:delete']"
-                          class="cache-list__delete"
-                          type="danger"
-                          size="small"
-                          link
-                          :icon="Delete"
-                          :aria-label="`删除键 ${key}`"
-                          @click.stop
-                        />
-                      </template>
-                    </ElPopconfirm>
-                  </div>
-                </div>
-              </ElScrollbar>
-              <div v-else class="cache-list-empty">
-                <FaEmptyState
-                  icon="ri:inbox-line"
-                  :title="nowCacheName ? $t('common.noData') : '请选择左侧缓存'"
-                  compact
-                />
-              </div>
-            </ElCard>
-
-            <!-- 缓存内容 -->
-            <ElCard
-              v-loading="loading"
-              shadow="hover"
-              class="fa-card flex flex-col min-h-100 xl:min-h-0"
-              body-class="flex flex-col flex-1 min-h-0 overflow-hidden"
-            >
-              <template #header>
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <FaSvgIcon icon="ri:file-text-line" class="text-lg" />
-                    <span class="font-medium">缓存内容</span>
-                  </div>
-                  <ElButton
-                    v-hasPerm="['module_monitor:cache:delete']"
-                    type="danger"
-                    link
-                    :icon="Delete"
-                    @click="handleClearCacheAll"
-                  >
-                    清理全部
-                  </ElButton>
-                </div>
-              </template>
-              <div v-if="cacheForm.cache_key" class="cache-value-panel">
-                <div class="cache-value-context">
-                  <span class="cache-value-context__label">缓存</span>
-                  <span class="cache-value-context__value" :title="cacheForm.cache_name">
-                    {{ cacheForm.cache_name }}
-                  </span>
-                  <span class="cache-value-context__sep">/</span>
-                  <span class="cache-value-context__key" :title="cacheForm.cache_key">
-                    {{ cacheForm.cache_key }}
-                  </span>
-                </div>
-                <div class="cache-value-toolbar">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <span class="cache-format-tag" :class="`is-${cacheValueFormat.kind}`">
-                      {{ cacheValueFormat.label }}
-                    </span>
-                    <span class="cache-value-size">
-                      {{ cacheValueSize }} · {{ cacheValueLines }} 行
-                    </span>
-                  </div>
-                  <div class="flex items-center gap-1">
-                    <ElButton link size="small" :icon="DocumentCopy" @click="copyCacheValue">
-                      复制
-                    </ElButton>
-                    <ElButton
-                      v-if="cacheValueFormat.kind === 'text'"
-                      link
-                      size="small"
-                      @click="cacheValueWrap = !cacheValueWrap"
-                    >
-                      {{ cacheValueWrap ? "不换行" : "自动换行" }}
-                    </ElButton>
-                  </div>
-                </div>
-                <div class="cache-value-body" :class="{ 'is-wrapped': cacheValueWrap }">
-                  <VueJsonPretty
-                    v-if="cacheValueFormat.kind === 'json'"
-                    :data="cacheValueNormalized.parsed"
-                    :show-line="true"
-                    :show-icon="true"
-                    :show-double-quotes="false"
-                    :show-length="true"
-                    :deep="3"
-                  />
-                  <pre v-else>{{ cacheForm.cache_value }}</pre>
-                </div>
-              </div>
-              <FaEmptyState v-else icon="ri:file-text-line" title="选择键名查看缓存内容" compact />
-            </ElCard>
-          </div>
-
-          <FaDrawer
-            v-model="keyspaceVisible"
-            title="键空间浏览"
-            size="80%"
-            class="keyspace-drawer"
-            destroy-on-close
+        <div class="monitor-head__actions">
+          <span class="monitor-updated">更新于 {{ updatedAt }}</span>
+          <label class="monitor-auto">
+            <ElSwitch v-model="autoRefresh" size="small" />
+            <span>30 秒自动刷新</span>
+          </label>
+          <ElButton
+            v-if="canBrowseRedis"
+            v-hasPerm="['module_monitor:cache:query']"
+            :icon="Setting"
+            @click="manageVisible = true"
           >
-            <div class="keyspace-workspace">
-              <ElCard
-                shadow="hover"
-                class="fa-card flex flex-col h-full min-h-0"
-                body-class="flex flex-col flex-1 min-h-0 overflow-hidden"
-              >
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-[13px] text-(--el-text-color-secondary)">逻辑库</span>
-                  <ElSelect v-model="redisDb" style="width: 160px" @change="scanRedisKeys(true)">
-                    <ElOption
-                      v-for="item in redisDatabases"
-                      :key="item.db"
-                      :label="`db${item.db}（${item.keys} 键）`"
-                      :value="item.db"
-                    />
-                  </ElSelect>
-                  <ElInput
-                    v-model="redisPattern"
-                    placeholder="键模式，如 fastapiadmin:*"
-                    style="width: 260px"
-                    clearable
-                    @keyup.enter="scanRedisKeys(true)"
-                    aria-label="键模式，如 fastapiadmin:*"
-                  />
-                  <ElButton type="primary" :loading="redisLoading" @click="scanRedisKeys(true)"
-                    >扫描</ElButton
-                  >
-                  <ElButton :disabled="!redisCursor" @click="scanRedisKeys(false)"
-                    >加载更多</ElButton
-                  >
-                  <span class="text-xs text-(--el-text-color-secondary)">
-                    只读浏览 · 敏感键自动脱敏 · 已加载 {{ redisKeys.length }} 个键
-                  </span>
-                </div>
-                <FaTable
-                  :loading="redisLoading"
-                  :data="redisKeys"
-                  :columns="redisKeyColumns"
-                  class="mt-3 flex-1 min-h-0"
-                  height="100%"
-                  @row-click="openRedisValue"
-                >
-                  <template #empty>
-                    <FaEmptyState
-                      icon="ri:inbox-line"
-                      title="没有扫描到键（可换逻辑库或模式再试）"
-                      compact
-                    />
-                  </template>
-                  <template #operation="{ row }">
-                    <ElButton link type="primary" @click.stop="openRedisValue(row)">查看</ElButton>
-                  </template>
-                </FaTable>
-              </ElCard>
-
-              <FaDialog
-                v-model="redisValueVisible"
-                :title="`键详情：${redisValue?.key ?? ''}`"
-                width="760px"
-              >
-                <FaDescriptions
-                  :column="3"
-                  border
-                  size="small"
-                  :data="redisValueDescription"
-                  :items="redisValueDescriptionItems"
-                >
-                  <template #ttl>
-                    {{
-                      redisValue?.ttl === -1
-                        ? "永不过期"
-                        : redisValue?.ttl === -2
-                          ? "不存在"
-                          : `${redisValue?.ttl ?? "-"}s`
-                    }}
-                  </template>
-                  <template #size>
-                    {{ redisValue?.size == null ? "-" : `${redisValue.size} B` }}
-                  </template>
-                </FaDescriptions>
-                <ElAlert
-                  v-if="redisValue?.masked"
-                  class="mt-3"
-                  type="warning"
-                  :closable="false"
-                  title="该键命中敏感模式，值已脱敏"
-                />
-                <ElAlert
-                  v-else-if="redisValue?.truncated"
-                  class="mt-3"
-                  type="info"
-                  :closable="false"
-                  title="值过大，仅展示前一部分"
-                />
-                <div class="keyspace-value">
-                  <div class="cache-value-toolbar">
-                    <div class="flex min-w-0 items-center gap-2">
-                      <span class="cache-format-tag" :class="`is-${redisValueNormalized.kind}`">
-                        {{
-                          redisValueNormalized.kind === "json"
-                            ? "JSON"
-                            : redisValueNormalized.kind === "text"
-                              ? "TEXT"
-                              : "EMPTY"
-                        }}
-                      </span>
-                      <span class="cache-value-size">
-                        {{ formatByteSize(redisValueNormalized.pretty) }} ·
-                        {{
-                          redisValueNormalized.pretty
-                            ? redisValueNormalized.pretty.split("\n").length
-                            : 0
-                        }}
-                        行
-                      </span>
-                    </div>
-                    <ElButton link size="small" :icon="DocumentCopy" @click="copyRedisValue">
-                      复制
-                    </ElButton>
-                  </div>
-                  <div class="cache-value-body">
-                    <VueJsonPretty
-                      v-if="redisValueNormalized.kind === 'json'"
-                      :data="redisValueNormalized.parsed"
-                      :show-line="true"
-                      :show-icon="true"
-                      :show-double-quotes="false"
-                      :show-length="true"
-                      :deep="3"
-                    />
-                    <pre v-else>{{ redisValueNormalized.pretty }}</pre>
-                  </div>
-                </div>
-              </FaDialog>
-            </div>
-          </FaDrawer>
+            键空间管理
+          </ElButton>
+          <ElButton :icon="Refresh" :loading="refreshing" @click="getInfo()">刷新</ElButton>
         </div>
-      </ElTabPane>
-    </ElTabs>
+      </section>
+
+      <section class="monitor-kpis">
+        <FaKpiCard
+          v-for="kpi in cacheKpis"
+          :key="kpi.key"
+          :label="kpi.label"
+          :value="kpi.value"
+          :suffix="kpi.suffix"
+          :icon="kpi.icon"
+          :detail="kpi.detail"
+          :note="kpi.note"
+        />
+      </section>
+
+      <div class="cache-grid">
+        <ElCard shadow="never" class="monitor-panel cache-chart-card">
+          <template #header>
+            <div class="monitor-panel__head">
+              <div class="monitor-panel__title">
+                <FaSvgIcon icon="ri:bar-chart-2-line" />
+                <span>命令统计</span>
+              </div>
+              <span class="monitor-panel__hint">Top 8 + 其他</span>
+            </div>
+          </template>
+          <div ref="commandstats" class="cache-chart" />
+          <FaEmptyState
+            v-if="!cache.command_stats?.length"
+            class="cache-chart__empty"
+            icon="ri:bar-chart-2-line"
+            title="暂无命令统计"
+            compact
+          />
+        </ElCard>
+
+        <ElCard shadow="never" class="monitor-panel cache-memory-card">
+          <template #header>
+            <div class="monitor-panel__head">
+              <div class="monitor-panel__title">
+                <FaSvgIcon icon="ri:pie-chart-2-line" />
+                <span>内存与连接</span>
+              </div>
+              <FaStatusTag
+                v-if="maxMemoryBytes > 0"
+                :label="memoryLevelText"
+                :type="memoryLevel"
+                size="small"
+              />
+            </div>
+          </template>
+          <div class="cache-memory">
+            <div class="cache-memory__main">
+              <span>已用内存</span>
+              <strong>{{ cache.info?.used_memory_human || "-" }}</strong>
+              <small>上限 {{ maxmemoryLabel }}</small>
+            </div>
+            <ElProgress
+              v-if="maxMemoryBytes > 0"
+              :percentage="memoryPercent"
+              :status="memoryProgressStatus"
+              :stroke-width="8"
+              :show-text="false"
+            />
+            <p v-else class="cache-memory__hint">
+              未设置 maxmemory，Redis 会按需使用内存；可结合宿主机内存关注增长趋势。
+            </p>
+            <div class="cache-memory__facts">
+              <div>
+                <span>客户端</span><strong>{{ cache.info?.connected_clients || 0 }}</strong>
+              </div>
+              <div>
+                <span>Key 总数</span><strong>{{ cache.db_size || 0 }}</strong>
+              </div>
+              <div>
+                <span>网络入</span
+                ><strong>{{ cache.info?.instantaneous_input_kbps || 0 }} kbps</strong>
+              </div>
+              <div>
+                <span>网络出</span
+                ><strong>{{ cache.info?.instantaneous_output_kbps || 0 }} kbps</strong>
+              </div>
+            </div>
+          </div>
+        </ElCard>
+      </div>
+
+      <ElCard shadow="never" class="monitor-panel cache-instance-card">
+        <template #header>
+          <div class="monitor-panel__head">
+            <div class="monitor-panel__title">
+              <FaSvgIcon icon="ri:database-2-line" />
+              <span>实例概览</span>
+            </div>
+            <div class="cache-health">
+              <span :class="aofEnabled ? 'is-ok' : 'is-off'">
+                <i />AOF {{ aofEnabled ? "开启" : "关闭" }}
+              </span>
+              <span :class="rdbHealthy ? 'is-ok' : 'is-danger'">
+                <i />RDB
+                {{ rdbHealthy ? "正常" : cache.info?.rdb_last_bgsave_status || "未知" }}
+              </span>
+            </div>
+          </div>
+        </template>
+        <div class="cache-instance">
+          <div v-for="item in instanceItems" :key="item.label" class="cache-instance__item">
+            <span>{{ item.label }}</span>
+            <strong :title="item.value">{{ item.value }}</strong>
+          </div>
+        </div>
+      </ElCard>
+    </div>
+
+    <FaDialog
+      v-model="manageVisible"
+      title="键空间管理"
+      width="min(1280px, 94vw)"
+      top="4vh"
+      dialog-class="cache-manage-dialog"
+    >
+      <CacheKeyspaceManager />
+    </FaDialog>
   </div>
 </template>
 
 <script lang="ts" setup>
 import { ElMessageBox } from "element-plus";
-import { Refresh, RefreshRight, Delete, DocumentCopy } from "@element-plus/icons-vue";
+import { Refresh, RefreshRight, Delete, DocumentCopy, Setting } from "@element-plus/icons-vue";
 import CacheAPI, {
   type CacheInfo,
   type CacheForm,
@@ -582,7 +190,7 @@ defineOptions({ name: "MonitorCache" });
 
 const userStore = useUserStore();
 const canBrowseRedis = computed(() => userStore.basicInfo.is_superuser === true);
-const activeTab = ref("0");
+const manageVisible = ref(false);
 const keyspaceVisible = ref(false);
 
 const cacheNames = ref<CacheInfo[]>([]);
@@ -684,7 +292,6 @@ const cache = ref<CacheMonitor>({
 const updatedAt = ref("--:--:--");
 const refreshing = ref(true);
 const autoRefresh = ref(true);
-const infoError = ref("");
 let refreshTimer: number | undefined;
 const REFRESH_INTERVAL = 30_000;
 
@@ -963,14 +570,12 @@ const handleClearCacheAll = async () => {
   } catch (error: unknown) {
     if (error !== "cancel") {
       if (import.meta.env.DEV) console.error("清理全部缓存失败:", error);
-      ElMessage.error("清理全部缓存失败，请稍后重试");
     }
   }
 };
 
 const getInfo = async (silent = false) => {
   if (!silent) refreshing.value = true;
-  infoError.value = "";
   try {
     const response = await CacheAPI.getCacheInfo();
     cache.value = response.data.data || { info: {}, command_stats: [], db_size: 0 };
@@ -979,8 +584,6 @@ const getInfo = async (silent = false) => {
     void initCharts();
   } catch (error: unknown) {
     if (import.meta.env.DEV) console.error("获取缓存监控数据失败:", error);
-    infoError.value = error instanceof Error ? error.message : "获取缓存监控数据失败";
-    if (!silent) ElMessage.error("获取缓存监控数据失败");
   } finally {
     refreshing.value = false;
   }
@@ -997,7 +600,7 @@ function startRefreshTimer() {
   stopRefreshTimer();
   if (!autoRefresh.value) return;
   refreshTimer = window.setInterval(() => {
-    if (document.visibilityState === "visible" && activeTab.value === "0") {
+    if (document.visibilityState === "visible") {
       void getInfo(true);
     }
   }, REFRESH_INTERVAL);
@@ -1076,15 +679,9 @@ onMounted(() => {
 
 watch(autoRefresh, startRefreshTimer);
 
-watch(activeTab, (tab) => {
-  if (tab === "0") {
-    nextTick(() => void initCharts());
-  }
-});
-
 onActivated(() => {
   startRefreshTimer();
-  if (activeTab.value === "0") nextTick(() => void initCharts());
+  nextTick(() => void initCharts());
 });
 
 onDeactivated(stopRefreshTimer);
@@ -1117,7 +714,7 @@ onUnmounted(() => {
   padding: 16px 20px;
   border: 1px solid var(--fa-border-subtle);
   border-radius: 12px;
-  background: var(--fa-surface);
+  background: var(--default-box-color);
 }
 
 .cache-manage__intro {
@@ -1400,6 +997,11 @@ onUnmounted(() => {
   }
 }
 
+.cache-manage-dialog :deep(.el-dialog__body) {
+  max-height: 76vh;
+  overflow: auto;
+}
+
 .cache-monitor {
   display: flex;
   flex-direction: column;
@@ -1424,13 +1026,7 @@ onUnmounted(() => {
   padding: 18px 20px;
   border: 1px solid var(--fa-border-subtle);
   border-radius: 12px;
-  background:
-    radial-gradient(
-      circle at 0% 0%,
-      color-mix(in srgb, var(--el-color-primary) 10%, transparent),
-      transparent 42%
-    ),
-    var(--fa-surface);
+  background: var(--default-box-color);
 }
 
 .monitor-head__status {
@@ -1522,7 +1118,7 @@ onUnmounted(() => {
 .monitor-panel {
   border-radius: 12px;
   border-color: var(--fa-border-subtle);
-  background: var(--fa-surface);
+  background: var(--default-box-color);
 }
 
 .monitor-panel :deep(.el-card__header) {
@@ -1615,7 +1211,7 @@ onUnmounted(() => {
 .cache-memory__hint {
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--fa-surface-2);
+  background: var(--default-box-color);
   font-size: 12px;
   line-height: 1.6;
   color: var(--fa-text-3);
@@ -1631,7 +1227,7 @@ onUnmounted(() => {
 .cache-memory__facts > div {
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--fa-surface-2);
+  background: var(--default-box-color);
   min-width: 0;
 }
 
@@ -1666,7 +1262,7 @@ onUnmounted(() => {
   border-radius: 999px;
   font-size: 12px;
   color: var(--fa-text-2);
-  background: var(--fa-surface-2);
+  background: var(--default-box-color);
 }
 
 .cache-health i {
@@ -1701,7 +1297,7 @@ onUnmounted(() => {
 .cache-instance__item {
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--fa-surface-2);
+  background: var(--default-box-color);
   min-width: 0;
 }
 

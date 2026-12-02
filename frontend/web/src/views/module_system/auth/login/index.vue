@@ -75,6 +75,7 @@
                         v-else-if="loginFlowMode === 'mobile'"
                         @back="backToAccountLogin"
                         @register="setAuthPanel('register')"
+                        @success="handleMobileLoginSuccess"
                       />
 
                       <FaLoginQrPanel
@@ -272,13 +273,17 @@ function handleOAuthLogin(provider: OAuthProvider) {
   startOAuthLogin(provider);
 }
 
+async function handleMobileLoginSuccess() {
+  await router.replace(resolveRedirectTarget(route.query));
+}
+
 async function tryConsumeOAuthCallback() {
   const q = route.query;
   const oauthError = q.oauth_error as string | undefined;
   const access = q.access_token as string | undefined;
   const refresh = q.refresh_token as string | undefined;
 
-  if (!oauthError && !(access && refresh)) return;
+  if (!oauthError && !access) return;
 
   const rest: Record<string, unknown> = { ...q };
   delete rest.oauth_error;
@@ -292,10 +297,11 @@ async function tryConsumeOAuthCallback() {
     return;
   }
 
-  if (access && refresh) {
+  if (access) {
     try {
-      Auth.setTokens(access, refresh, true);
-      userStore.setToken(access, refresh);
+      // refresh token 由后端写入 HttpOnly Cookie，URL 不再携带
+      Auth.setTokens(access, undefined, true);
+      userStore.setToken(access, "");
       userStore.setLoginStatus(true);
       ElNotification({
         title: t("login.oauthNoticeTitle"),
@@ -332,29 +338,35 @@ watch(authPanel, (panel) => {
   isClickPass.value = false;
 });
 
-const accounts = computed<Account[]>(() => [
-  {
-    key: "super",
-    label: t("login.roles.super"),
-    username: "super",
-    password: "123456",
-    roles: ["R_SUPER"],
-  },
-  {
-    key: "admin",
-    label: t("login.roles.admin"),
-    username: "admin",
-    password: "123456",
-    roles: ["R_ADMIN"],
-  },
-  {
-    key: "user",
-    label: t("login.roles.user"),
-    username: "user",
-    password: "123456",
-    roles: ["R_USER"],
-  },
-]);
+const showDemoLogin = import.meta.env.VITE_APP_SHOW_DEMO_LOGIN === "true";
+
+const accounts = computed<Account[]>(() =>
+  !showDemoLogin
+    ? []
+    : [
+        {
+          key: "super",
+          label: t("login.roles.super"),
+          username: "super",
+          password: "123456",
+          roles: ["R_SUPER"],
+        },
+        {
+          key: "admin",
+          label: t("login.roles.admin"),
+          username: "admin",
+          password: "123456",
+          roles: ["R_ADMIN"],
+        },
+        {
+          key: "user",
+          label: t("login.roles.user"),
+          username: "user",
+          password: "123456",
+          roles: ["R_USER"],
+        },
+      ]
+);
 
 const demoAccountKey = ref<AccountKey>("super");
 const userStore = useUserStore();
@@ -545,7 +557,7 @@ function resolveRedirectTarget(query: LocationQuery): RouteLocationRaw {
 }
 
 onMounted(async () => {
-  setupAccount("super");
+  if (showDemoLogin) setupAccount("super");
   await configStore.getConfig(true);
   await tryConsumeOAuthCallback();
   if (userStore.isLogin) {
@@ -575,7 +587,7 @@ const handleSubmit = async () => {
     const valid = await accountFormRef.value.validate?.();
     if (!valid) return;
 
-    if (!isPassing.value) {
+    if (captchaState.enable && !isPassing.value) {
       isClickPass.value = true;
       return;
     }

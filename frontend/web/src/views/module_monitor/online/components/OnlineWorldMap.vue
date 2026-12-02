@@ -18,7 +18,6 @@ import { useSettingsStore } from "@stores";
 import { echarts, type EChartsOption } from "@/plugins/echarts";
 import OnlineAPI, { type OnlineUserTable } from "@/api/module_monitor/online";
 import worldGeo from "@/assets/map/world.json";
-import chinaGeo from "@/mock/json/chinaMap.json";
 
 defineOptions({ name: "OnlineWorldMap" });
 
@@ -172,16 +171,34 @@ const points = ref<
     selected: boolean;
   }>
 >([]);
+const countryCoords: Record<string, [number, number]> = {
+  China: [104, 35],
+  "United States": [-98, 39],
+  Japan: [138, 36],
+  Singapore: [103.8, 1.35],
+  "United Kingdom": [-1.5, 52.5],
+  Germany: [10.5, 51],
+  Australia: [134, -25],
+  Canada: [-106, 56],
+  France: [2.5, 46],
+  Russia: [100, 60],
+  India: [78, 22],
+  "South Korea": [127.8, 36],
+  Brazil: [-51, -10],
+  Vietnam: [106, 16],
+  Thailand: [101, 15],
+  Malaysia: [102, 4],
+  Indonesia: [113, -2],
+};
+
 function isChinaPoint(point: { value: [number, number, number] }) {
   return (
     point.value[0] >= 73 && point.value[0] <= 135 && point.value[1] >= 18 && point.value[1] <= 54
   );
 }
-const hasDomestic = computed(() => points.value.some(isChinaPoint));
+const hasForeignPoint = computed(() => points.value.some((point) => !isChinaPoint(point)));
 const selectedPoint = computed(() => points.value.find((point) => point.selected));
-const useChinaMap = computed(
-  () => hasDomestic.value && (!selectedPoint.value || isChinaPoint(selectedPoint.value))
-);
+const globalView = computed(() => hasForeignPoint.value);
 function resolveLocation(location?: string): [number, number] | null {
   if (!location) return null;
   for (const [key, coord] of Object.entries(cityCoords)) {
@@ -190,7 +207,8 @@ function resolveLocation(location?: string): [number, number] | null {
   for (const [key, coord] of Object.entries(provinceCoords)) {
     if (location.includes(key)) return coord;
   }
-  return null;
+  const country = countryName(location);
+  return country ? (countryCoords[country] ?? null) : null;
 }
 
 async function loadMapUsers() {
@@ -232,16 +250,38 @@ const countryAliases: Array<[string, string]> = [
   ["越南", "Vietnam"],
   ["泰国", "Thailand"],
   ["马来西亚", "Malaysia"],
+  ["中国", "China"],
+  ["China", "China"],
+  ["United States", "United States"],
+  ["USA", "United States"],
+  ["Japan", "Japan"],
+  ["Singapore", "Singapore"],
+  ["United Kingdom", "United Kingdom"],
+  ["UK", "United Kingdom"],
+  ["Germany", "Germany"],
+  ["Australia", "Australia"],
+  ["Canada", "Canada"],
+  ["France", "France"],
+  ["Russia", "Russia"],
+  ["India", "India"],
+  ["South Korea", "South Korea"],
+  ["Brazil", "Brazil"],
+  ["Vietnam", "Vietnam"],
+  ["Thailand", "Thailand"],
+  ["Malaysia", "Malaysia"],
+  ["印度尼西亚", "Indonesia"],
+  ["Indonesia", "Indonesia"],
 ];
 function countryName(location?: string) {
   if (!location) return "";
   for (const [alias, name] of countryAliases) {
     if (location.includes(alias)) return name;
   }
-  return "China";
+  return "";
 }
 const userCountryRegions = computed(() => {
   const names = new Set(points.value.map((point) => countryName(point.user.login_location)));
+  names.add("China");
   return [...names].filter(Boolean).map((name) => ({ name }));
 });
 
@@ -292,13 +332,13 @@ function render() {
   const primary = getCssVar("--el-color-primary") || "#4f6bff";
   const text = getCssVar("--fa-text-1") || (dark ? "#e5e7eb" : "#111827");
   const muted = getCssVar("--fa-text-3") || (dark ? "#8b93a1" : "#6b7280");
-  const areaColor = dark ? "#091627" : "#eef5ff";
-  const chinaColor = dark ? "#123a61" : "#d7e8ff";
-  const borderColor = dark ? "#2b5b85" : "#a9c4e6";
-  const gridColor = dark ? "rgba(82, 158, 220, .13)" : "rgba(76, 116, 170, .10)";
-  const labelColor = dark ? "#bcd9f7" : "#46678f";
-  const pointColor = dark ? "#38cfff" : "#2563eb";
-  const selectedColor = dark ? "#54e6ff" : "#1d4ed8";
+  const areaColor = dark ? "#1b1b1d" : "#eef0f2";
+  const chinaColor = dark ? "#26262a" : "#e2e5e8";
+  const borderColor = dark ? "#3a3a40" : "#cdd1d6";
+  const gridColor = dark ? "rgba(180, 180, 190, .08)" : "rgba(110, 115, 125, .08)";
+  const labelColor = dark ? "#a6a6ad" : "#666b73";
+  const pointColor = dark ? "#63bfe8" : "#2563eb";
+  const selectedColor = dark ? "#88d9f2" : "#1d4ed8";
   const option: EChartsOption = {
     backgroundColor: "transparent",
     tooltip: {
@@ -313,35 +353,33 @@ function render() {
       },
     },
     geo: {
-      map: useChinaMap.value ? "china" : "world",
+      map: "world",
       roam: true,
-      scaleLimit: { min: 1, max: 4 },
+      scaleLimit: { min: 0.8, max: 5 },
       silent: false,
       left: "center",
       top: "center",
-      center: useChinaMap.value ? [104, 36] : [0, 0],
-      zoom: useChinaMap.value ? 1 : 1,
+      center: globalView.value ? [10, 20] : [104, 36],
+      zoom: globalView.value ? 1.1 : 3.2,
       itemStyle: {
         areaColor,
         borderColor,
         borderWidth: 0.65,
-        shadowBlur: 26,
-        shadowColor: dark ? "rgba(0,0,0,.5)" : "rgba(69,102,190,.18)",
-        shadowOffsetY: 8,
+        shadowBlur: 18,
+        shadowColor: dark ? "rgba(0,0,0,.32)" : "rgba(69,102,190,.10)",
+        shadowOffsetY: 6,
       },
-      regions: useChinaMap.value
-        ? undefined
-        : userCountryRegions.value.map((region) => ({
-            ...region,
-            label: { show: true, color: labelColor, fontSize: 9 },
-            itemStyle: region.name === "China" ? { areaColor: chinaColor } : undefined,
-          })),
+      regions: userCountryRegions.value.map((region) => ({
+        ...region,
+        label: { show: true, color: labelColor, fontSize: 9 },
+        itemStyle: region.name === "China" ? { areaColor: chinaColor } : undefined,
+      })),
       emphasis: {
-        itemStyle: { areaColor: dark ? "#1b4672" : "#c9ddff" },
-        label: { show: true, color: dark ? "#fff" : "#1f3f66" },
+        itemStyle: { areaColor: dark ? "#333338" : "#d8dbe0" },
+        label: { show: true, color: dark ? "#f0f0f2" : "#3f444b" },
       },
       label: {
-        show: useChinaMap.value,
+        show: false,
         color: labelColor,
         fontSize: 9,
         formatter: (params: any) =>
@@ -351,20 +389,16 @@ function render() {
       },
     },
     series: [
-      ...(useChinaMap.value
-        ? []
-        : [
-            {
-              type: "lines",
-              coordinateSystem: "geo",
-              polyline: true,
-              silent: true,
-              data: graticuleData(),
-              lineStyle: { color: gridColor, width: 0.55, opacity: 0.9 },
-              z: 1,
-              zlevel: 0,
-            },
-          ]),
+      {
+        type: "lines",
+        coordinateSystem: "geo",
+        polyline: true,
+        silent: true,
+        data: graticuleData(),
+        lineStyle: { color: gridColor, width: 0.55, opacity: 0.9 },
+        z: 1,
+        zlevel: 0,
+      },
       {
         type: "effectScatter",
         coordinateSystem: "geo",
@@ -424,7 +458,6 @@ function render() {
 function registerWorld() {
   if (registered) return;
   echarts.registerMap("world", worldGeo as any);
-  echarts.registerMap("china", chinaGeo as any);
   registered = true;
 }
 
@@ -471,20 +504,14 @@ onUnmounted(() => {
   height: 100%;
   min-height: 300px;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 52% 46%, rgba(88, 135, 230, 0.12), transparent 58%),
-    radial-gradient(circle at 20% 82%, rgba(120, 160, 230, 0.08), transparent 48%),
-    linear-gradient(145deg, #f8fbff, #eaf2ff 55%, #f4f8ff);
-  border: 1px solid #dbe6f8;
+  background: var(--default-box-color);
+  border: 1px solid var(--fa-border-subtle);
   border-radius: 10px;
 }
 
 .online-map-card.is-dark .online-map-canvas {
-  background:
-    radial-gradient(circle at 52% 46%, rgba(30, 123, 190, 0.18), transparent 58%),
-    radial-gradient(circle at 20% 82%, rgba(20, 90, 150, 0.12), transparent 48%),
-    linear-gradient(145deg, #061322, #0a1e35 55%, #071625);
-  border-color: rgba(42, 94, 138, 0.55);
+  background: var(--default-box-color);
+  border-color: var(--fa-border);
 }
 
 .online-map-canvas canvas {
