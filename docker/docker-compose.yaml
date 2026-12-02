@@ -47,6 +47,45 @@ services:
         reservations:
           memory: 256m
 
+  # ==================== PostgreSQL + pgvector（RAG 向量检索） ====================
+  # 说明：需使用带 vector 扩展的镜像；从 postgres:*-alpine 切换时，旧数据卷可能不兼容，
+  #      请先 pg_dump 备份，再换镜像并（必要时）清空/重建 ./postgres/data 后 restore。
+  postgres:
+    container_name: postgres
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    # 勿强制 amd64：Apple Silicon 上会走 Rosetta，易导致 backend 进程 exit 2 → recovery
+    # Docker Desktop 默认 /dev/shm=64MB，过小也会触发崩溃
+    shm_size: "256mb"
+    environment:
+      TZ: "Asia/Shanghai"
+      POSTGRES_DB: "${POSTGRES_DB:-fastapiadmin}"
+      POSTGRES_USER: "${POSTGRES_USER:-fastapiadmin}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请设置 POSTGRES_PASSWORD 环境变量}"
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ./postgres/data:/var/lib/postgresql/data
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+        reservations:
+          memory: 256m
+
   # ==================== Redis 服务 ====================
   redis:
     container_name: redis
@@ -93,6 +132,7 @@ services:
       dockerfile: ./docker/backend/Dockerfile
       args:
         DEPLOY_ENV: "${DEPLOY_ENV:-prod}"
+        DB: "${DATABASE_TYPE:-mysql}"
     image: "backend:${BACKEND_IMAGE_TAG:-3.0.0}"
     restart: unless-stopped
     platform: linux/amd64
@@ -100,12 +140,13 @@ services:
       TZ: "Asia/Shanghai"
       # 运行环境，对应 backend/env/.env.{dev,prod}
       ENVIRONMENT: "${DEPLOY_ENV:-prod}"
-      # MySQL 连接配置
-      DATABASE_HOST: "mysql"
-      DATABASE_PORT: "3306"
-      DATABASE_USER: "${MYSQL_USER:-fastapiadmin}"
-      DATABASE_PASSWORD: "${MYSQL_PASSWORD:?错误: 请设置 MYSQL_PASSWORD 环境变量}"
-      DATABASE_NAME: "${MYSQL_DATABASE:-fastapiadmin}"
+      # 数据库连接配置；DATABASE_TYPE 支持 mysql、postgres、sqlite
+      DATABASE_TYPE: "${DATABASE_TYPE:-mysql}"
+      DATABASE_HOST: "${DATABASE_HOST:-mysql}"
+      DATABASE_PORT: "${DATABASE_PORT:-3306}"
+      DATABASE_USER: "${DATABASE_USER:-fastapiadmin}"
+      DATABASE_PASSWORD: "${DATABASE_PASSWORD:?错误: 请设置 DATABASE_PASSWORD 环境变量}"
+      DATABASE_NAME: "${DATABASE_NAME:-fastapiadmin}"
       # Redis 连接配置
       REDIS_HOST: "redis"
       REDIS_PORT: "6379"
@@ -152,7 +193,7 @@ services:
       # 必须挂载，否则每次部署重建容器会丢失用户上传的文件
       - ./backend/static/upload:/home/static/upload
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy

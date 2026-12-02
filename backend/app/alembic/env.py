@@ -97,16 +97,52 @@ def run_migrations_online() -> None:
                 return False
             return True
 
+        def compare_type(context, inspected_column, metadata_column, inspected_type, metadata_type):
+            """pgvector VECTOR 与模型 Vector(dim) 视为同型，避免每次启动误生成 alter。"""
+            try:
+                from pgvector.sqlalchemy import Vector
+            except ImportError:
+                return None
+            insp_name = type(inspected_type).__name__.upper()
+            meta = metadata_type
+            # with_variant 包装时取实现类型
+            impl = getattr(meta, "impl", meta)
+            if isinstance(meta, Vector) or isinstance(impl, Vector) or insp_name == "VECTOR":
+                meta_dim = getattr(meta, "dim", None) or getattr(impl, "dim", None)
+                insp_dim = getattr(inspected_type, "dim", None)
+                if meta_dim is not None and insp_dim is not None and int(meta_dim) == int(insp_dim):
+                    return False
+            return None
+
+        def render_item(type_, obj, autogen_context):
+            """确保 autogenerate 写出 Vector 时带上 import，避免 NameError。"""
+            if type_ == "type":
+                try:
+                    from pgvector.sqlalchemy import Vector
+                except ImportError:
+                    return False
+                if isinstance(obj, Vector):
+                    autogen_context.imports.add("from pgvector.sqlalchemy import Vector")
+                    return f"Vector({obj.dim})"
+                # 反射侧偶发以 VECTOR 类呈现
+                if type(obj).__name__.upper() == "VECTOR":
+                    autogen_context.imports.add("from pgvector.sqlalchemy import Vector")
+                    dim = getattr(obj, "dim", None)
+                    return f"Vector({dim})" if dim is not None else "Vector"
+            return False
+
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
             # compare_type 自 Alembic 1.12 起默认开启，无需显式传入
+            compare_type=compare_type,
             compare_server_default=True,  # 默认关闭的可选增强；MySQL 下简单场景可靠，若出现误报移除本行即可
             render_as_batch=True,  # SQLite 不支持部分 ALTER，须走 batch 重建；对 MySQL/PG 无影响
             transaction_per_migration=True,
             include_name=include_name,
             include_object=include_object,
             process_revision_directives=process_revision_directives,
+            render_item=render_item,
         )
         context.run_migrations()
         connection.commit()

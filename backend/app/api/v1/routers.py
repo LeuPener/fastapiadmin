@@ -3,12 +3,15 @@
 from fastapi import APIRouter
 
 from app.modules.ai.chat.controller import ChatRouter
+from app.modules.ai.usage.controller import UsageRouter
 from app.modules.common.file.controller import FileRouter
 from app.modules.generator.gencode.controller import GenRouter
 from app.modules.monitor.cache.controller import CacheRouter
 from app.modules.monitor.health.controller import HealthRouter
 from app.modules.monitor.online.controller import OnlineRouter
 from app.modules.monitor.server.controller import ServerRouter
+from app.modules.rag.document.controller import DocumentRouter
+from app.modules.rag.evaluation.controller import EvaluationRouter
 from app.modules.system.auth.controller import AuthRouter
 from app.modules.system.dept.controller import DeptRouter
 from app.modules.system.dict.controller import DictRouter
@@ -52,7 +55,8 @@ DOMAIN_CONTROLLERS: dict[str, list[APIRouter]] = {
         CronJobNodeRouter,
         OrchestrationRouter,
     ],
-    "/ai": [ChatRouter],
+    "/ai": [ChatRouter, UsageRouter],
+    "/rag": [DocumentRouter, EvaluationRouter],
     "/generator": [GenRouter],
     "/common": [FileRouter],
 }

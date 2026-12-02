@@ -232,6 +232,12 @@ class Settings(BaseSettings):
         ".svg",
         ".xls",
         ".xlsx",
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".md",
+        ".txt",
+        ".html",
     ]
     MAX_FILE_SIZE: int = 10 * 1024 * 1024  # 最大文件大小(10MB)
 
@@ -249,6 +255,38 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = ""
     OPENAI_BASE_URL: str = ""  # API Base URL，如 https://api.minimax.chat/v1
+    # Embedding（OpenAI 兼容）；未配置模型时文档索引会失败并写明原因
+    OPENAI_EMBEDDING_MODEL: str = ""
+    OPENAI_EMBEDDING_BASE_URL: str = ""  # 空则回退 OPENAI_BASE_URL
+    OPENAI_EMBEDDING_API_KEY: str = ""  # 空则回退 OPENAI_API_KEY（可与聊天用不同厂商）
+    EMBEDDING_DIMENSIONS: int = 1536
+    RAG_CHUNK_SIZE: int = 800
+    RAG_CHUNK_OVERLAP: int = 120
+    RAG_SEARCH_TOP_K: int = 5
+    RAG_TEXT_CLEANING_ENABLED: bool = True  # 解析后、切分前文本清洗
+    # Hybrid：向量 + 关键字融合召回（Postgres+Embedding 时生效）
+    RAG_HYBRID_ENABLED: bool = True
+    RAG_HYBRID_VECTOR_WEIGHT: float = 0.6
+    RAG_HYBRID_KEYWORD_WEIGHT: float = 0.4
+    RAG_HYBRID_CANDIDATE_MULTIPLIER: int = 3  # 每路先取 top_k * N 再融合
+    # 低分兜底：命中分低于阈值则不用知识库（检索返回空 / 对话走普通模型）
+    # 同域小库时无关问句余弦常落在 0.35~0.45，阈值需高于该带，否则会误 grounded
+    RAG_MIN_HIT_SCORE: float = 0.5
+    # 相对头部裁剪：score >= best - gap 且 score >= best * ratio（压同域弱相关）
+    RAG_HIT_SCORE_GAP: float = 0.15
+    RAG_HIT_SCORE_RATIO: float = 0.85
+    # Context Builder：拼 grounded 提示时的预算
+    RAG_CONTEXT_MAX_CHUNKS: int = 5
+    RAG_CONTEXT_MAX_CHARS: int = 6000
+    RAG_CONTEXT_MAX_DOCS: int = 2  # 对话引用最多展示/注入几篇源文档
+    # RAG 评测 Judge（空则回落 OPENAI_* 对话模型）
+    RAG_EVAL_JUDGE_MODEL: str = ""
+    RAG_EVAL_JUDGE_BASE_URL: str = ""
+    RAG_EVAL_JUDGE_API_KEY: str = ""
+    # AI Token 用量计量与费用估算
+    AI_USAGE_METERING_ENABLED: bool = True
+    # JSON: {"model-id": {"input_per_1m": 0.7, "output_per_1m": 0.7, "currency": "CNY"}, "*": {...}}
+    AI_TOKEN_PRICE_JSON: str = ""
 
     @model_validator(mode="after")
     def _merge_localhost_hosts(self) -> "Settings":

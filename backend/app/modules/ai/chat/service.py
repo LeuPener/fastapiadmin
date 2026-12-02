@@ -13,6 +13,7 @@ from agno.session.team import TeamSession
 from redis.asyncio import Redis
 
 from app.common.enums import RET, RedisInitKeyConfig
+from app.config.setting import settings
 from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
 from app.core.logger import logger
@@ -163,7 +164,7 @@ class ChatService:
         stop_event: asyncio.Event | None = None,
         model_config: dict[str, Any] | None = None,
     ) -> AsyncGenerator[str | None, Any]:
-        """流式 AI 对话"""
+        """流式 AI 对话（先检索知识库，命中则 grounded 回答并下发源文件帧）。"""
         crud = ChatSessionCRUD(self.auth)
         # 会话创建失败属于业务异常，直接抛出由连接层处理
         session_id = await _ensure_session(crud, query.session_id)
@@ -184,10 +185,14 @@ class ChatService:
             yield "请输入消息内容"
             return
 
+        rag_sources, grounded_message = await self._ground_with_rag(message)
+        run_input = grounded_message or message
+
         logger.info("开始流式生成: session_id={} message={!r}", session_id, message[:80])
         chunk_count = 0
+        completion_parts: list[str] = []
         try:
-            stream = agent.arun(input=message, stream=True)
+            stream = agent.arun(input=run_input, stream=True)
             if hasattr(stream, "__aiter__"):
                 async for chunk in stream:  # type: ignore[union-attr]
                     if stop_event is not None and stop_event.is_set():
@@ -195,12 +200,16 @@ class ChatService:
                         return
                     if chunk and getattr(chunk, "content", None):
                         chunk_count += 1
-                        yield str(chunk.content)
+                        text = str(chunk.content)
+                        completion_parts.append(text)
+                        yield text
             else:
                 # 兼容非流式直接返回结果的场景
                 result: Any = stream
                 if result and getattr(result, "content", None):
-                    yield str(result.content)
+                    text = str(result.content)
+                    completion_parts.append(text)
+                    yield text
         except asyncio.CancelledError:
             logger.info("生成任务被取消: session_id={}", session_id)
             raise
@@ -209,7 +218,53 @@ class ChatService:
             yield "抱歉，AI 服务暂时不可用，请稍后重试"
             return
 
+        if rag_sources:
+            yield "[RAG_SOURCES]" + json.dumps({"sources": rag_sources}, ensure_ascii=False)
+
         logger.info("流式生成结束: session_id={} chunk_count={}", session_id, chunk_count)
+        model_id = (
+            (model_config or {}).get("model_id")
+            or settings.OPENAI_MODEL
+            or "unknown"
+        )
+        from app.modules.ai.usage.metering import record_chat_usage_safe
+
+        await record_chat_usage_safe(
+            auth=self.auth,
+            model=str(model_id),
+            prompt_text=run_input,
+            completion_text="".join(completion_parts),
+        )
+
+    async def _ground_with_rag(self, message: str) -> tuple[list[dict[str, Any]], str | None]:
+        """命中知识库则 grounded；低分/未命中返回空，走普通大模型回答。"""
+        try:
+            from app.core.database import async_db_session
+            from app.modules.rag.document.context_builder import build_grounded_context
+            from app.modules.rag.document.service import RagDocumentService
+
+            async with async_db_session() as db:
+                hits = await RagDocumentService(self.auth, db).search(query=message)
+            sources, grounded = build_grounded_context(
+                hits,
+                message,
+                min_score=float(settings.RAG_MIN_HIT_SCORE),
+                max_chunks=int(settings.RAG_CONTEXT_MAX_CHUNKS),
+                max_chars=int(settings.RAG_CONTEXT_MAX_CHARS),
+                max_docs=int(settings.RAG_CONTEXT_MAX_DOCS),
+                score_gap=float(settings.RAG_HIT_SCORE_GAP),
+                score_ratio=float(settings.RAG_HIT_SCORE_RATIO),
+            )
+        except Exception as exc:  # noqa: BLE001 — 检索失败不阻断普通对话
+            logger.warning("知识库检索跳过，走普通对话: {}", exc)
+            return [], None
+
+        if not grounded:
+            logger.info("知识库未命中或低分兜底，走普通大模型回答")
+            return [], None
+
+        logger.info("知识库命中 {} 篇文档，走 grounded 回答", len(sources))
+        return sources, grounded
 
     def _chat_tools(self, enabled: bool) -> list[Any]:
         """按开关构造只读工具（关闭时返回空列表，零行为变化）。
@@ -252,8 +307,10 @@ class ChatService:
             tools=self._chat_tools(use_tools),
         )
 
+        rag_sources, grounded_message = await self._ground_with_rag(message)
+        run_input = grounded_message or message
         try:
-            response: TeamRunOutput = await agent.arun(input=message)
+            response: TeamRunOutput = await agent.arun(input=run_input)
         except Exception as e:
             logger.error(f"非流式对话失败: {e}", exc_info=True)
             return {
@@ -261,16 +318,28 @@ class ChatService:
                 "session_id": sid,
                 "function_calls": None,
                 "action": None,
+                "sources": None,
             }
 
         response_text = response.content if response and response.content else ""
         action = self._extract_action(response_text) if response_text else None
+
+        model_id = (model_config or {}).get("model_id") or settings.OPENAI_MODEL or "unknown"
+        from app.modules.ai.usage.metering import record_chat_usage_safe
+
+        await record_chat_usage_safe(
+            auth=self.auth,
+            model=str(model_id),
+            prompt_text=run_input,
+            completion_text=response_text or "",
+        )
 
         return {
             "response": response_text,
             "session_id": sid,
             "function_calls": None,
             "action": action,
+            "sources": rag_sources or None,
         }
 
     @staticmethod

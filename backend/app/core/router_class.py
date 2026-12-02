@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
-from starlette.background import BackgroundTask
+from starlette.background import BackgroundTask, BackgroundTasks
 
 from app.config.setting import settings
 from app.core.database import async_db_session
@@ -126,9 +126,25 @@ class OperationLogRoute(APIRoute):
                     "description": (route.summary or "") if route else "",
                     "request_ip": get_client_ip(request),
                 }
-                response.background = BackgroundTask(_write_operation_log_async, log_data)
+                # 追加而非覆盖：否则会冲掉业务侧 BackgroundTasks（如 RAG 索引）
+                _attach_background(response, _write_operation_log_async, log_data)
             except Exception:
                 logger.warning("操作日志采集异常: {}", request.url.path, exc_info=True)
             return response
 
         return custom_route_handler
+
+
+def _attach_background(response: Response, func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+    """把任务挂到 response.background，保留已有任务。"""
+    existing = response.background
+    if existing is None:
+        response.background = BackgroundTask(func, *args, **kwargs)
+        return
+    if isinstance(existing, BackgroundTasks):
+        existing.add_task(func, *args, **kwargs)
+        return
+    tasks = BackgroundTasks()
+    tasks.tasks.append(existing)
+    tasks.add_task(func, *args, **kwargs)
+    response.background = tasks

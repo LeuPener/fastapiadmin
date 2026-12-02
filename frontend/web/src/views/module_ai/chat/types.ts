@@ -7,6 +7,15 @@ export interface ChatMessage {
   loading?: boolean;
   collapsed?: boolean;
   files?: UploadedFile[];
+  sources?: RagSourceRef[];
+}
+
+export interface RagSourceRef {
+  document_id: number;
+  title: string;
+  filename: string;
+  chunk_indices?: number[];
+  score?: number;
 }
 
 // 上传文件类型

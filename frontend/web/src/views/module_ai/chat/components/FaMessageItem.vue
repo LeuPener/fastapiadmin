@@ -46,6 +46,41 @@
             :max-length="message.collapsed ? 200 : undefined"
           />
         </div>
+
+        <!-- 知识库命中：源文件标题可点击查看 -->
+        <section
+          v-if="message.type === 'assistant' && message.sources?.length"
+          class="kb-cite"
+          aria-label="知识库源文件"
+        >
+          <div class="kb-cite__head">
+            <span class="kb-cite__mark" aria-hidden="true" />
+            <span class="kb-cite__label">知识库引用</span>
+            <span class="kb-cite__count">{{ message.sources.length }}</span>
+          </div>
+          <ul class="kb-cite__list">
+            <li v-for="src in message.sources" :key="src.document_id">
+              <button
+                type="button"
+                class="kb-cite__item"
+                :title="`查看《${src.title || src.filename}》`"
+                @click="openSource(src.document_id, src.title || src.filename, src.filename)"
+              >
+                <span class="kb-cite__icon" aria-hidden="true">
+                  <ElIcon><FaSvgIcon icon="ri:file-text-line" /></ElIcon>
+                </span>
+                <span class="kb-cite__meta">
+                  <span class="kb-cite__title">{{ src.title || src.filename }}</span>
+                  <span v-if="src.filename && src.filename !== src.title" class="kb-cite__file">
+                    {{ src.filename }}
+                  </span>
+                </span>
+                <span class="kb-cite__action">查看</span>
+              </button>
+            </li>
+          </ul>
+        </section>
+
         <div
           v-if="message.type === 'assistant' && message.loading && !message.content"
           class="typing-indicator"
@@ -58,6 +93,26 @@
         </div>
       </div>
     </div>
+
+    <ElDrawer
+      v-model="sourceVisible"
+      size="42%"
+      destroy-on-close
+      class="kb-source-drawer"
+      :with-header="false"
+    >
+      <div class="kb-drawer">
+        <header class="kb-drawer__header">
+          <div class="kb-drawer__eyebrow">知识库源文件</div>
+          <h3 class="kb-drawer__title">{{ sourceTitle }}</h3>
+          <p v-if="sourceFilename" class="kb-drawer__file">{{ sourceFilename }}</p>
+          <ElButton class="kb-drawer__close" text @click="sourceVisible = false">关闭</ElButton>
+        </header>
+        <div v-loading="sourceLoading" class="kb-drawer__body">
+          <pre class="kb-drawer__text">{{ sourceContent || "暂无解析内容" }}</pre>
+        </div>
+      </div>
+    </ElDrawer>
   </div>
 </template>
 
@@ -65,6 +120,7 @@
 import { ElMessage } from "element-plus";
 import { ChatDotRound, CopyDocument, ArrowDown, ArrowUp } from "@element-plus/icons-vue";
 import { useUserStoreHook } from "@stores";
+import DocumentAPI from "@/api/module_rag/document";
 import type { ChatMessage } from "../types";
 
 interface Props {
@@ -82,9 +138,32 @@ const userStore = useUserStoreHook();
 
 const userName = computed(() => userStore.basicInfo.name || "用户");
 
+const sourceVisible = ref(false);
+const sourceLoading = ref(false);
+const sourceTitle = ref("源文件");
+const sourceFilename = ref("");
+const sourceContent = ref("");
+
 const handleToggleFold = () => {
   emit("toggle-fold");
 };
+
+async function openSource(documentId: number, title: string, filename?: string) {
+  sourceVisible.value = true;
+  sourceLoading.value = true;
+  sourceTitle.value = title || "源文件";
+  sourceFilename.value = filename && filename !== title ? filename : "";
+  sourceContent.value = "";
+  try {
+    const res = await DocumentAPI.getDocumentContent(documentId);
+    sourceContent.value = res.data?.data?.content || "暂无解析内容";
+  } catch (e) {
+    console.error(e);
+    sourceContent.value = "无法加载源文件（可能已删除或无权限）";
+  } finally {
+    sourceLoading.value = false;
+  }
+}
 
 const handleCopy = async () => {
   try {
@@ -333,6 +412,198 @@ const formatFileSize = (bytes: number): string => {
   30% {
     transform: translateY(-4px);
   }
+}
+
+/* 知识库引用条：贴合后台主色与表面变量，标题为主操作 */
+.kb-cite {
+  width: 100%;
+  max-width: 520px;
+  margin-top: 14px;
+  padding: 12px 12px 10px;
+  background: var(--el-fill-color-blank, var(--el-bg-color));
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--fa-radius-md, 10px);
+  box-shadow: var(--fa-shadow-card, 0 1px 2px rgb(16 24 40 / 4%));
+}
+
+.kb-cite__head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.kb-cite__mark {
+  width: 3px;
+  height: 14px;
+  background: var(--el-color-primary);
+  border-radius: 2px;
+}
+
+.kb-cite__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--el-text-color-secondary);
+}
+
+.kb-cite__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 999px;
+}
+
+.kb-cite__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.kb-cite__item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  background: var(--el-fill-color-light);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.15s ease;
+
+  &:hover {
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary-light-5);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 1px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.kb-cite__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--el-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 7px;
+}
+
+.kb-cite__meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kb-cite__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  white-space: nowrap;
+}
+
+.kb-cite__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.kb-cite__action {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-color-primary);
+  opacity: 0.9;
+}
+
+.kb-drawer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.kb-drawer__header {
+  position: relative;
+  padding: 4px 8px 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.kb-drawer__eyebrow {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--el-color-primary);
+  text-transform: uppercase;
+}
+
+.kb-drawer__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--el-text-color-primary);
+}
+
+.kb-drawer__file {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.kb-drawer__close {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.kb-drawer__body {
+  flex: 1;
+  min-height: 200px;
+  padding: 16px 8px;
+  overflow: auto;
+}
+
+.kb-drawer__text {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--el-text-color-regular);
+  word-break: break-word;
+  white-space: pre-wrap;
 }
 </style>
 

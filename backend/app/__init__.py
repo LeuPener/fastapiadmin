@@ -96,6 +96,14 @@ def register_docs(app: FastAPI) -> None:
     """注册文档路由。"""
     swagger_ui_redirect_url = str(app.swagger_ui_oauth2_redirect_url)
     root_openapi_url = str(app.root_path) + str(app.openapi_url)
+    # root_path 下 StaticFiles 只认 /{root_path}/static/...；相对路径 static/... 会落到 /static/... 导致 404
+    static_base = f"{str(app.root_path).rstrip('/')}{settings.STATIC_URL.rstrip('/')}"
+
+    def _static_asset_url(path: str) -> str:
+        rel = path.lstrip("/")
+        if rel.startswith("static/"):
+            rel = rel[len("static/") :]
+        return f"{static_base}/{rel}"
 
     @app.get(swagger_ui_redirect_url, include_in_schema=False)
     async def swagger_ui_redirect():
@@ -107,9 +115,9 @@ def register_docs(app: FastAPI) -> None:
             openapi_url=root_openapi_url,
             title=app.title + " - Swagger UI",
             oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
-            swagger_js_url=settings.SWAGGER_JS_URL,
-            swagger_css_url=settings.SWAGGER_CSS_URL,
-            swagger_favicon_url=settings.FAVICON_URL,
+            swagger_js_url=_static_asset_url(settings.SWAGGER_JS_URL),
+            swagger_css_url=_static_asset_url(settings.SWAGGER_CSS_URL),
+            swagger_favicon_url=_static_asset_url(settings.FAVICON_URL),
         )
 
     @app.get(settings.REDOC_URL, include_in_schema=False)
@@ -117,8 +125,8 @@ def register_docs(app: FastAPI) -> None:
         return get_redoc_html(
             openapi_url=root_openapi_url,
             title=app.title + " - ReDoc",
-            redoc_js_url=settings.REDOC_JS_URL,
-            redoc_favicon_url=settings.FAVICON_URL,
+            redoc_js_url=_static_asset_url(settings.REDOC_JS_URL),
+            redoc_favicon_url=_static_asset_url(settings.FAVICON_URL),
         )
 
 

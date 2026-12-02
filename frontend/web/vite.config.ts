@@ -17,6 +17,11 @@ import { name, version, engines, dependencies, devDependencies } from "./package
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// Vite overlay 默认调 `code`；Cursor 环境用 `cursor` CLI
+if (!process.env.LAUNCH_EDITOR && !process.env.EDITOR) {
+  process.env.LAUNCH_EDITOR = "cursor";
+}
+
 const __APP_INFO__ = {
   pkg: { name, version, engines, dependencies, devDependencies },
   buildTimestamp: Date.now(),

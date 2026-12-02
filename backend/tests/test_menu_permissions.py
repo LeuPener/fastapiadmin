@@ -75,3 +75,17 @@ def test_ai_memory_menu_is_renamed() -> None:
     seed = json.loads(MENU_SEED.read_text(encoding="utf-8"))
     memory = next(n for n in _walk(seed) if n.get("route_name") == "Memory")
     assert memory["name"] == "AI 会话记录"
+
+
+def test_rag_evaluation_menu_permissions() -> None:
+    seed = json.loads(MENU_SEED.read_text(encoding="utf-8"))
+    nodes = list(_walk(seed))
+    eval_menu = next(n for n in nodes if n.get("route_name") == "RagEvaluation")
+    assert eval_menu["name"] == "RAG 评测"
+    assert eval_menu["component_path"] == "module_rag/evaluation/index"
+    assert eval_menu["permission"] == "module_rag:evaluation:query"
+    permissions = {n.get("permission") for n in eval_menu.get("children") or []}
+    assert "module_rag:evaluation:query" in permissions
+    assert "module_rag:evaluation:create" in permissions
+    assert "module_rag:evaluation:execute" in permissions
+    assert "module_rag:evaluation:delete" in permissions

@@ -180,6 +180,28 @@ const handleWebSocketMessage = (data: string) => {
     return;
   }
 
+  // 知识库源文件引用控制帧
+  if (text.startsWith("[RAG_SOURCES]")) {
+    try {
+      const payload = JSON.parse(text.slice("[RAG_SOURCES]".length)) as {
+        sources?: Array<{
+          document_id: number;
+          title: string;
+          filename: string;
+          chunk_indices?: number[];
+        }>;
+      };
+      const lastMessage = messages.value[messages.value.length - 1];
+      if (lastMessage?.type === "assistant" && payload.sources?.length) {
+        lastMessage.sources = payload.sources;
+      }
+    } catch (e) {
+      console.error("解析 RAG_SOURCES 失败", e);
+    }
+    chatMessagesRef.value?.scrollToBottom();
+    return;
+  }
+
   const lastMessage = messages.value[messages.value.length - 1];
 
   if (lastMessage?.type === "assistant" && lastMessage.loading) {
