@@ -58,6 +58,15 @@ docker/nginx/web/dist
 docker/nginx/ssl/*
 !docker/nginx/ssl/.gitkeep
 
+# Docker 运行时数据（首次启动自动生成，勿入库）
+docker/mysql/data/*
+!docker/mysql/data/.gitkeep
+docker/redis/data/*
+!docker/redis/data/.gitkeep
+docker/postgres/data/
+docker/postgres/data-*/
+docker/backups/
+
 frontend/web/.env
 frontend/web/.env.development
 frontend/web/.env.production
