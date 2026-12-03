@@ -7,6 +7,7 @@ Create Date: 2026-11-30 14:00:00
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e0f1a2b3c4d5"
@@ -15,9 +16,23 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _set_official_site_order(order: int) -> None:
+    bind = op.get_bind()
+    menu = sa.Table("sys_menu", sa.MetaData(), autoload_with=bind)
+    bind.execute(
+        menu.update()
+        .where(
+            menu.c.name == "项目官网",
+            menu.c.scope == "web",
+            menu.c.is_deleted.is_(False),
+        )
+        .values({menu.c.order: order})
+    )
+
+
 def upgrade() -> None:
-    op.execute("UPDATE sys_menu SET `order`=99 WHERE name='项目官网' AND scope='web' AND is_deleted=0")
+    _set_official_site_order(99)
 
 
 def downgrade() -> None:
-    op.execute("UPDATE sys_menu SET `order`=3 WHERE name='项目官网' AND scope='web' AND is_deleted=0")
+    _set_official_site_order(3)
